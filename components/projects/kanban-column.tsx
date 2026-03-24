@@ -36,7 +36,7 @@ export function KanbanColumn({
   return (
     <div className="flex flex-col h-full min-w-[280px] w-[280px] md:w-[320px] select-none">
       <div className="mb-3 flex items-center justify-between px-1">
-        <h3 className="font-semibold text-sm text-foreground/80 uppercase tracking-widest flex items-center gap-2">
+        <h3 className="font-semibold text-base text-foreground/90 flex items-center gap-2">
           {column.name}
           <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-secondary px-1.5 text-[10px] font-medium text-secondary-foreground">
             {column.tasks.length}
@@ -89,8 +89,11 @@ export function KanbanColumn({
             </SortableContext>
 
             {column.tasks.length === 0 && (
-              <div className="flex items-center justify-center h-20 border border-dashed border-muted-foreground/20 rounded-lg text-xs text-muted-foreground/50">
-                Droppable Area
+              <div className={cn(
+                "flex items-center justify-center h-20 border border-dashed rounded-lg text-xs transition-all duration-200",
+                isOver ? "opacity-100 border-primary/40 text-primary/70 bg-primary/5" : "opacity-0"
+              )}>
+                Drop task here
               </div>
             )}
 

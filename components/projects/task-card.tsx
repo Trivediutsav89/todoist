@@ -25,9 +25,9 @@ interface TaskCardProps {
 }
 
 const PRIORITY_COLORS = {
-  LOW: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
-  MEDIUM: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300",
-  HIGH: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
+  LOW: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800",
+  MEDIUM: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800",
+  HIGH: "bg-red-50 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800",
 };
 
 export function TaskCard({
@@ -76,13 +76,13 @@ export function TaskCard({
         {...attributes}
         {...listeners}
         onClick={() => setShowEditSheet(true)}
-        className="cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow group animate-in fade-in zoom-in-95 duration-200 hover:ring-2 hover:ring-primary/20 relative"
+        className="cursor-grab active:cursor-grabbing hover:shadow-lg transition-all duration-300 group animate-in fade-in zoom-in-95 hover:ring-2 hover:ring-primary/20 relative hover:-translate-y-0.5 border-border/50 bg-card"
       >
         <CardHeader className="p-3 pb-0 space-y-0">
           <div className="flex justify-between items-start">
             <Badge
-              variant="secondary"
-              className={`text-[10px] px-1.5 py-0 ${PRIORITY_COLORS[task.priority]}`}
+              variant="outline"
+              className={`text-[10px] px-1.5 py-0 font-medium ${PRIORITY_COLORS[task.priority]}`}
             >
               {task.priority}
             </Badge>

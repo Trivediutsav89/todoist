@@ -80,7 +80,7 @@ export default async function DashboardLayout({
         </nav>
 
         {/* User info + sign out */}
-        <div className="border-t p-3">
+        <div className="border-t p-3 pb-16 relative z-20">
           <div className="flex items-center gap-3 rounded-lg px-3 py-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
               {session.user.name?.charAt(0)?.toUpperCase() ?? "U"}

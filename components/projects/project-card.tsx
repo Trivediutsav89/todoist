@@ -34,13 +34,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
   return (
     <Card className="flex flex-col">
       <CardHeader>
-        <div className="flex items-start justify-between">
-          <CardTitle className="line-clamp-1">{project.name}</CardTitle>
-          <Badge variant="secondary" className="ml-2 shrink-0">
+        <div className="flex items-start justify-between gap-4">
+          <CardTitle className="text-lg font-semibold leading-tight">{project.name}</CardTitle>
+          <Badge variant="secondary" className="shrink-0">
             Active
           </Badge>
         </div>
-        <CardDescription className="line-clamp-2 min-h-[40px]">
+        <CardDescription className="line-clamp-3 min-h-[40px] pt-1">
           {project.description || "No description"}
         </CardDescription>
       </CardHeader>
@@ -62,13 +62,18 @@ export function ProjectCard({ project }: ProjectCardProps) {
       <CardFooter className="border-t bg-muted/50 p-4">
         <div className="flex w-full items-center justify-between">
           <div className="flex items-center text-xs text-muted-foreground">
-            <CalendarDays className="mr-1 h-3 w-3" />
+            <CalendarDays className="mr-1 h-3.5 w-3.5" />
             {formatDistanceToNow(new Date(project.createdAt), {
               addSuffix: true,
             })}
           </div>
-          <Button asChild size="sm" variant="outline">
-            <Link href={`/projects/${project.id}`}>View</Link>
+          <Button asChild variant="secondary" className="hover:bg-primary hover:text-primary-foreground transition-colors group">
+            <Link href={`/projects/${project.id}`}>
+              View
+              <span className="ml-1 opacity-0 -translate-x-2 transition-all group-hover:opacity-100 group-hover:translate-x-0">
+                →
+              </span>
+            </Link>
           </Button>
         </div>
       </CardFooter>
