@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Advanced Todo & Project Management System
 
-## Getting Started
+Next.js 16 project-management application for final academic submission. The app includes authentication, role-based access control, dashboards, project/task management, Kanban drag-and-drop, comments, history tracking, admin user management, and advanced filtering.
 
-First, run the development server:
+## Features
+
+- Credential-based authentication with NextAuth v5
+- Admin/User role-based route protection
+- Dashboard with task statistics, charts, activity feed, and quick task creation
+- Project CRUD with member management
+- Kanban board with drag-and-drop status persistence
+- Task CRUD with assignees, due dates, comments, and history
+- Tasks workspace with filters for search, project, priority, status, assignee, and due date
+- Admin panel for user creation, editing, role updates, and deletion
+- Lightweight live refresh on dashboard routes for near-real-time UI updates
+
+## Stack
+
+- Next.js 16 App Router
+- TypeScript
+- Tailwind CSS
+- Prisma ORM
+- PostgreSQL
+- NextAuth v5
+- ShadCN UI
+
+## Setup
+
+1. Install dependencies:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Configure environment variables in `.env`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```env
+DATABASE_URL=
+AUTH_SECRET=
+NEXTAUTH_URL=http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3. Generate Prisma client and sync database:
 
-## Learn More
+```bash
+pnpm db:generate
+pnpm db:push
+```
 
-To learn more about Next.js, take a look at the following resources:
+4. Seed demo data:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+pnpm db:seed
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+5. Start the app:
 
-## Deploy on Vercel
+```bash
+pnpm dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Demo Accounts
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `admin@todoist.com` / `admin123`
+- `john@todoist.com` / `user1234`
+- `jane@todoist.com` / `user1234`
+
+## Verification
+
+```bash
+pnpm lint
+pnpm build
+```

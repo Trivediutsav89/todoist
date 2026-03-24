@@ -7,7 +7,18 @@ const globalForPrisma = globalThis as unknown as {
 
 function createPrismaClient() {
   const connectionString = `${process.env.DATABASE_URL}`;
-  const adapter = new PrismaPg({ connectionString, ssl: true });
+  const url = new URL(connectionString);
+  const isLocalDatabase =
+    url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  const sslMode = url.searchParams.get("sslmode");
+
+  const adapter = new PrismaPg({
+    connectionString,
+    ssl:
+      sslMode === "disable" || isLocalDatabase
+        ? false
+        : { rejectUnauthorized: false },
+  });
   return new PrismaClient({ adapter });
 }
 

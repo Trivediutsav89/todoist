@@ -26,8 +26,29 @@ export async function search(query: string) {
     }),
     prisma.task.findMany({
       where: {
-        assignedToId: userId,
-        title: { contains: query, mode: "insensitive" },
+        AND: [
+          {
+            OR: [
+              { assignedToId: userId },
+              {
+                list: {
+                  project: {
+                    OR: [
+                      { createdById: userId },
+                      { members: { some: { userId } } },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+          {
+            OR: [
+              { title: { contains: query, mode: "insensitive" } },
+              { description: { contains: query, mode: "insensitive" } },
+            ],
+          },
+        ],
       },
       select: {
         id: true,

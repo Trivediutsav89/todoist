@@ -20,6 +20,8 @@ import { KanbanTask } from "@/types/kanban";
 interface TaskCardProps {
   task: KanbanTask;
   projectId: string;
+  lists?: { id: string; name: string }[];
+  members?: { id: string; name: string; email: string }[];
 }
 
 const PRIORITY_COLORS = {
@@ -28,7 +30,12 @@ const PRIORITY_COLORS = {
   HIGH: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
 };
 
-export function TaskCard({ task, projectId }: TaskCardProps) {
+export function TaskCard({
+  task,
+  projectId,
+  lists = [],
+  members = [],
+}: TaskCardProps) {
   const [showEditSheet, setShowEditSheet] = useState(false);
 
   const {
@@ -106,8 +113,11 @@ export function TaskCard({ task, projectId }: TaskCardProps) {
       </Card>
 
       <EditTaskSheet
+        key={`${task.id}-${task.updatedAt.toString()}-${showEditSheet ? "open" : "closed"}`}
         task={task}
         projectId={projectId}
+        lists={lists}
+        members={members}
         open={showEditSheet}
         onOpenChange={setShowEditSheet}
       />

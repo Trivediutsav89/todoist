@@ -3,7 +3,21 @@ import { Prisma } from "@/lib/generated/prisma/client";
 export type KanbanTask = Prisma.TaskGetPayload<{
   include: {
     assignedTo: {
-      select: { name: true };
+      select: { id: true; name: true; email: true };
+    };
+    comments: {
+      include: {
+        user: {
+          select: { id: true; name: true; email: true };
+        };
+      };
+    };
+    history: {
+      include: {
+        changedBy: {
+          select: { id: true; name: true; email: true };
+        };
+      };
     };
   };
 }>;
@@ -13,7 +27,21 @@ export type KanbanList = Prisma.TaskListGetPayload<{
     tasks: {
       include: {
         assignedTo: {
-          select: { name: true };
+          select: { id: true; name: true; email: true };
+        };
+        comments: {
+          include: {
+            user: {
+              select: { id: true; name: true; email: true };
+            };
+          };
+        };
+        history: {
+          include: {
+            changedBy: {
+              select: { id: true; name: true; email: true };
+            };
+          };
         };
       };
     };
@@ -27,7 +55,21 @@ export type KanbanProject = Prisma.ProjectGetPayload<{
         tasks: {
           include: {
             assignedTo: {
-              select: { name: true };
+              select: { id: true; name: true; email: true };
+            };
+            comments: {
+              include: {
+                user: {
+                  select: { id: true; name: true; email: true };
+                };
+              };
+            };
+            history: {
+              include: {
+                changedBy: {
+                  select: { id: true; name: true; email: true };
+                };
+              };
             };
           };
         };
@@ -36,9 +78,15 @@ export type KanbanProject = Prisma.ProjectGetPayload<{
     members: {
       include: {
         user: {
-          select: { name: true };
+          select: { id: true; name: true; email: true };
         };
       };
     };
   };
-}>;
+}> & {
+  availableUsers: {
+    id: string;
+    name: string;
+    email: string;
+  }[];
+};

@@ -4,7 +4,17 @@ import { PrismaClient } from "../lib/generated/prisma/client";
 import { hashSync } from "bcryptjs";
 
 const connectionString = `${process.env.DATABASE_URL}`;
-const adapter = new PrismaPg({ connectionString, ssl: true });
+const url = new URL(connectionString);
+const isLocalDatabase =
+  url.hostname === "localhost" || url.hostname === "127.0.0.1";
+const sslMode = url.searchParams.get("sslmode");
+const adapter = new PrismaPg({
+  connectionString,
+  ssl:
+    sslMode === "disable" || isLocalDatabase
+      ? false
+      : { rejectUnauthorized: false },
+});
 const prisma = new PrismaClient({ adapter });
 
 async function main() {

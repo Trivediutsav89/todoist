@@ -23,7 +23,9 @@ export async function getDashboardStats() {
   ] = await Promise.all([
     // 1. Total Projects
     prisma.project.count({
-      where: { createdById: userId },
+      where: {
+        OR: [{ createdById: userId }, { members: { some: { userId } } }],
+      },
     }),
 
     // 2. Total Tasks
@@ -57,7 +59,9 @@ export async function getDashboardStats() {
 
     // 6. Projects with lists (to calculate velocity in JS)
     prisma.project.findMany({
-      where: { createdById: userId },
+      where: {
+        OR: [{ createdById: userId }, { members: { some: { userId } } }],
+      },
       include: {
         taskLists: {
           include: {
@@ -75,7 +79,11 @@ export async function getDashboardStats() {
     prisma.taskHistory.findMany({
       where: {
         task: {
-          assignedToId: userId,
+          list: {
+            project: {
+              OR: [{ createdById: userId }, { members: { some: { userId } } }],
+            },
+          },
         },
       },
       take: 10,
@@ -115,4 +123,41 @@ export async function getDashboardStats() {
     projectTaskCounts,
     recentActivity,
   };
+}
+
+export async function getDashboardQuickTaskOptions() {
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/login");
+  }
+
+  return prisma.project.findMany({
+    where: {
+      OR: [
+        { createdById: session.user.id },
+        { members: { some: { userId: session.user.id } } },
+      ],
+    },
+    include: {
+      taskLists: {
+        select: {
+          id: true,
+          name: true,
+        },
+        orderBy: { name: "asc" },
+      },
+      members: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
 }

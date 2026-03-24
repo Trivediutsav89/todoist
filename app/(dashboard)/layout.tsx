@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchCommand } from "@/components/search-command";
+import { LiveRefresh } from "@/components/live-refresh";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -35,6 +36,7 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex min-h-screen">
+      <LiveRefresh />
       {/* Sidebar */}
       <aside className="hidden w-64 border-r bg-card md:flex md:flex-col">
         <div className="flex h-14 items-center border-b px-4">

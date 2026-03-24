@@ -19,7 +19,7 @@ export function RegisterForm() {
   const [state, formAction, isPending] = useActionState(register, undefined);
 
   return (
-    <Card className="border-0 shadow-2xl backdrop-blur-sm bg-card/95">
+    <Card className="border-0 bg-card/95 shadow-2xl backdrop-blur-sm">
       <CardHeader className="space-y-1 text-center">
         <CardTitle className="text-2xl font-bold tracking-tight">
           Create an account
@@ -66,7 +66,7 @@ export function RegisterForm() {
               id="password"
               name="password"
               type="password"
-              placeholder="••••••••"
+              placeholder="********"
               required
               autoComplete="new-password"
               disabled={isPending}
@@ -79,7 +79,7 @@ export function RegisterForm() {
               id="confirmPassword"
               name="confirmPassword"
               type="password"
-              placeholder="••••••••"
+              placeholder="********"
               required
               autoComplete="new-password"
               disabled={isPending}

@@ -15,7 +15,7 @@ import {
   defaultDropAnimationSideEffects,
   DropAnimation,
 } from "@dnd-kit/core";
-import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { KanbanColumn } from "./kanban-column";
 import { TaskCard } from "./task-card";
 import { moveTask } from "@/actions/tasks";
@@ -170,12 +170,18 @@ export function KanbanBoard({ project }: KanbanBoardProps) {
             column={list}
             projectId={project.id}
             lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+            members={project.members.map((member) => member.user)}
           />
         ))}
       </div>
       <DragOverlay dropAnimation={dropAnimation}>
         {activeTask ? (
-          <TaskCard task={activeTask} projectId={project.id} />
+          <TaskCard
+            task={activeTask}
+            projectId={project.id}
+            lists={lists.map((list) => ({ id: list.id, name: list.name }))}
+            members={project.members.map((member) => member.user)}
+          />
         ) : null}
       </DragOverlay>
     </DndContext>

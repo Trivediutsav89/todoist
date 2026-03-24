@@ -19,7 +19,7 @@ export function LoginForm() {
   const [state, formAction, isPending] = useActionState(login, undefined);
 
   return (
-    <Card className="border-0 shadow-2xl backdrop-blur-sm bg-card/95">
+    <Card className="border-0 bg-card/95 shadow-2xl backdrop-blur-sm">
       <CardHeader className="space-y-1 text-center">
         <CardTitle className="text-2xl font-bold tracking-tight">
           Welcome back
@@ -55,7 +55,7 @@ export function LoginForm() {
               id="password"
               name="password"
               type="password"
-              placeholder="••••••••"
+              placeholder="********"
               required
               autoComplete="current-password"
               disabled={isPending}

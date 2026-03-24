@@ -2,8 +2,13 @@ import { getProject } from "@/actions/projects";
 import { KanbanBoard } from "@/components/projects/kanban-board";
 import { notFound } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-
+import { CreateTaskDialog } from "@/components/projects/create-task-dialog";
+import { ProjectMembersDialog } from "@/components/projects/project-members-dialog";
+import { ProjectSettingsDialog } from "@/components/projects/project-settings-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { auth } from "@/auth";
+import { format } from "date-fns";
 
 interface ProjectPageProps {
   params: {
@@ -13,9 +18,25 @@ interface ProjectPageProps {
 
 export default async function ProjectPage({ params }: ProjectPageProps) {
   const { id } = await params;
+  const session = await auth();
   const project = await getProject(id);
 
   if (!project) return notFound();
+
+  const canManageMembers =
+    session?.user?.id === project.createdById ||
+    session?.user?.roles?.includes("ADMIN");
+  const listOptions = project.taskLists.map((list) => ({
+    id: list.id,
+    name: list.name,
+  }));
+  const memberOptions = project.members.map((member) => member.user);
+  const allTasks = project.taskLists.flatMap((list) =>
+    list.tasks.map((task) => ({
+      ...task,
+      listName: list.name,
+    })),
+  );
 
   return (
     <div className="flex flex-col h-full bg-background">
@@ -39,8 +60,26 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
               </Avatar>
             ))}
           </div>
-          {/* Create Task Button */}
-          {/* Placeholder for now */}
+          <ProjectMembersDialog
+            projectId={project.id}
+            ownerId={project.createdById}
+            canManage={Boolean(canManageMembers)}
+            members={project.members}
+            availableUsers={project.availableUsers}
+          />
+          <ProjectSettingsDialog
+            project={{
+              id: project.id,
+              name: project.name,
+              description: project.description,
+            }}
+            canManage={Boolean(canManageMembers)}
+          />
+          <CreateTaskDialog
+            projectId={project.id}
+            lists={listOptions}
+            members={memberOptions}
+          />
         </div>
       </div>
 
@@ -57,8 +96,51 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
             <KanbanBoard project={project} />
           </TabsContent>
           <TabsContent value="list">
-            <div className="p-4 border rounded-lg text-muted-foreground text-center">
-              List view (Coming Soon)
+            <div className="overflow-hidden rounded-xl border">
+              <div className="grid grid-cols-[2fr_120px_140px_140px] gap-4 border-b px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <div>Task</div>
+                <div>Priority</div>
+                <div>Column</div>
+                <div>Due Date</div>
+              </div>
+              {allTasks.length === 0 ? (
+                <div className="p-8 text-center text-sm text-muted-foreground">
+                  No tasks in this project yet.
+                </div>
+              ) : (
+                allTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    className="grid grid-cols-[2fr_120px_140px_140px] gap-4 border-b px-4 py-4 last:border-b-0"
+                  >
+                    <div>
+                      <div className="font-medium">{task.title}</div>
+                      {task.description && (
+                        <div className="mt-1 text-sm text-muted-foreground line-clamp-2">
+                          {task.description}
+                        </div>
+                      )}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {task.assignedTo && (
+                          <Badge variant="outline">{task.assignedTo.name}</Badge>
+                        )}
+                        <Badge variant="secondary">
+                          {task.comments.length} comments
+                        </Badge>
+                      </div>
+                    </div>
+                    <div>
+                      <Badge variant="outline">{task.priority}</Badge>
+                    </div>
+                    <div className="text-sm">{task.listName}</div>
+                    <div className="text-sm text-muted-foreground">
+                      {task.dueDate
+                        ? format(new Date(task.dueDate), "PP")
+                        : "No due date"}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </TabsContent>
         </Tabs>

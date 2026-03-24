@@ -16,9 +16,15 @@ interface KanbanColumnProps {
   column: KanbanList;
   projectId: string;
   lists: { id: string; name: string }[];
+  members: { id: string; name: string; email: string }[];
 }
 
-export function KanbanColumn({ column, projectId, lists }: KanbanColumnProps) {
+export function KanbanColumn({
+  column,
+  projectId,
+  lists,
+  members,
+}: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
     data: {
@@ -41,6 +47,7 @@ export function KanbanColumn({ column, projectId, lists }: KanbanColumnProps) {
           <CreateTaskDialog
             projectId={projectId}
             lists={lists}
+            members={members}
             defaultListId={column.id}
             trigger={
               <Button
@@ -71,7 +78,13 @@ export function KanbanColumn({ column, projectId, lists }: KanbanColumnProps) {
               strategy={verticalListSortingStrategy}
             >
               {column.tasks.map((task) => (
-                <TaskCard key={task.id} task={task} projectId={projectId} />
+                <TaskCard
+                  key={task.id}
+                  task={task}
+                  projectId={projectId}
+                  lists={lists}
+                  members={members}
+                />
               ))}
             </SortableContext>
 
@@ -84,6 +97,7 @@ export function KanbanColumn({ column, projectId, lists }: KanbanColumnProps) {
             <CreateTaskDialog
               projectId={projectId}
               lists={lists}
+              members={members}
               defaultListId={column.id}
               trigger={
                 <Button

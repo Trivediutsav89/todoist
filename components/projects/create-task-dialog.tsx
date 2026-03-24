@@ -2,7 +2,7 @@
 
 import { toast } from "sonner";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { createTask } from "@/actions/tasks";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +38,7 @@ import { CalendarIcon } from "lucide-react";
 interface CreateTaskDialogProps {
   projectId: string;
   lists: { id: string; name: string }[];
+  members?: { id: string; name: string; email: string }[];
   defaultListId?: string;
   trigger?: React.ReactNode;
 }
@@ -45,6 +46,7 @@ interface CreateTaskDialogProps {
 export function CreateTaskDialog({
   projectId,
   lists,
+  members = [],
   defaultListId,
   trigger,
 }: CreateTaskDialogProps) {
@@ -54,6 +56,9 @@ export function CreateTaskDialog({
   async function handleSubmit(formData: FormData) {
     if (date) {
       formData.set("dueDate", date.toISOString());
+    }
+    if (formData.get("assignedToId") === "unassigned") {
+      formData.set("assignedToId", "");
     }
     const result = await createTask(formData);
     if (result?.success) {
@@ -137,6 +142,23 @@ export function CreateTaskDialog({
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="assignedToId">Assignee</Label>
+              <Select name="assignedToId" defaultValue="unassigned">
+                <SelectTrigger>
+                  <SelectValue placeholder="Select assignee" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {members.map((member) => (
+                    <SelectItem key={member.id} value={member.id}>
+                      {member.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="grid gap-2">

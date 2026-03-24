@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/command";
 import { search } from "@/actions/search";
 import { useRouter } from "next/navigation";
-import { Search, Folder, CheckSquare } from "lucide-react";
+import { CheckSquare, Folder, Search } from "lucide-react";
 
 export function SearchCommand() {
   const [open, setOpen] = useState(false);
@@ -29,25 +29,20 @@ export function SearchCommand() {
   const router = useRouter();
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setOpen((prev) => !prev);
+    const down = (event: KeyboardEvent) => {
+      if (event.key === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setOpen((current) => !current);
       }
     };
+
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    if (query.length < 2) {
-      setResults((prev) => {
-        if (prev.projects.length === 0 && prev.tasks.length === 0) return prev;
-        return { projects: [], tasks: [] };
-      });
-      return;
-    }
+    if (query.length < 2) return;
 
     const timer = setTimeout(async () => {
       const data = await search(query);
@@ -55,8 +50,7 @@ export function SearchCommand() {
     }, 300);
 
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, open]);
+  }, [open, query]);
 
   const runCommand = (command: () => void) => {
     setOpen(false);
@@ -67,20 +61,25 @@ export function SearchCommand() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 border border-input hover:bg-accent hover:text-accent-foreground px-4 py-2 relative h-8 w-full justify-start rounded-[0.5rem] bg-background text-sm font-normal text-muted-foreground shadow-none sm:pr-12 md:w-40 lg:w-64"
+        className="inline-flex h-8 w-full justify-start rounded-[0.5rem] border border-input bg-background px-4 py-2 text-sm font-normal text-muted-foreground shadow-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 md:w-40 lg:w-64"
       >
         <Search className="mr-2 h-4 w-4" />
         <span className="hidden lg:inline-flex">Search...</span>
         <span className="inline-flex lg:hidden">Search...</span>
         <kbd className="pointer-events-none absolute right-[0.3rem] top-[0.3rem] hidden h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium opacity-100 sm:flex">
-          <span className="text-xs">⌘</span>K
+          <span className="text-xs">Ctrl</span>K
         </kbd>
       </button>
       <CommandDialog open={open} onOpenChange={setOpen}>
         <CommandInput
           placeholder="Type a command or search..."
           value={query}
-          onValueChange={setQuery}
+          onValueChange={(value) => {
+            setQuery(value);
+            if (value.length < 2) {
+              setResults({ projects: [], tasks: [] });
+            }
+          }}
         />
         <CommandList>
           <CommandEmpty>No results found.</CommandEmpty>
@@ -90,9 +89,7 @@ export function SearchCommand() {
                 <CommandItem
                   key={project.id}
                   value={`project-${project.id}-${project.name}`}
-                  onSelect={() => {
-                    runCommand(() => router.push(`/projects/${project.id}`));
-                  }}
+                  onSelect={() => runCommand(() => router.push(`/projects/${project.id}`))}
                 >
                   <Folder className="mr-2 h-4 w-4" />
                   <span>{project.name}</span>
@@ -110,19 +107,15 @@ export function SearchCommand() {
                   key={task.id}
                   value={`task-${task.id}-${task.title}`}
                   onSelect={() => {
-                    // Navigate to project containing result?
-                    // Or just complete it?
-                    // Navigate to project board?
-                    if (task.list?.project?.id) {
-                      runCommand(() =>
-                        router.push(`/projects/${task.list!.project!.id}`),
-                      );
+                    const projectId = task.list?.project?.id;
+                    if (projectId) {
+                      runCommand(() => router.push(`/projects/${projectId}`));
                     }
                   }}
                 >
                   <CheckSquare className="mr-2 h-4 w-4" />
                   <span>{task.title}</span>
-                  <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 rounded-sm">
+                  <span className="ml-2 rounded-sm bg-muted px-1.5 text-xs text-muted-foreground">
                     {task.list?.project?.name}
                   </span>
                 </CommandItem>
