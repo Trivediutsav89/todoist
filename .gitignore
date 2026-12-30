@@ -42,3 +42,12 @@ yarn-error.log*
 next-env.d.ts
 
 /lib/generated/prisma
+
+.vercel
+
+# Private interview and resume preparation (keep local, never publish)
+docs/engineering-audit/09_STAR_ACHIEVEMENTS.md
+docs/engineering-audit/10_RESUME_BULLETS.md
+docs/engineering-audit/11_INTERVIEW_PREPARATION.md
+docs/engineering-audit/28_FINAL_ENGINEERING_IMPACT.md
+docs/engineering-audit/31_FINAL_VERIFICATION_MATRIX.md
