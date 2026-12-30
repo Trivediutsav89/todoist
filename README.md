@@ -3,6 +3,8 @@
 > **Next.js 16 · TypeScript · React 19 · Prisma 7 · PostgreSQL (Neon) · NextAuth v5 · Zod · Upstash Redis**
 > A full-stack task management application engineered for **authentication security, database integrity, and verified test coverage** — not just CRUD.
 
+[![CI](https://github.com/Trivediutsav89/todoist/actions/workflows/ci.yml/badge.svg)](https://github.com/Trivediutsav89/todoist/actions/workflows/ci.yml)
+
 [Architecture & Diagrams](docs/ARCHITECTURE.md) · [Engineering Highlights](docs/ENGINEERING_HIGHLIGHTS.md) · [Local Development](docs/LOCAL_DEVELOPMENT.md) · [Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md)
 
 ---
@@ -169,7 +171,8 @@ Staging verification checklist execution, CI with coverage/audit gates, Playwrig
 `.github/workflows/ci.yml` runs on pushes to `main` and pull requests with `contents: read` only:
 - Node 22 + pnpm 12.21.0, frozen-lockfile install, `prisma validate`, `db:generate`, `tsc --noEmit`, `pnpm lint`, `prisma migrate deploy` on an **ephemeral GitHub Actions `postgres:18` service** (`todo_isolated_test`, loopback `127.0.0.1:55432`), `pnpm test` (46 tests), c8 coverage, and `pnpm build`.
 - `pnpm audit --prod` runs as an informational non-blocking step (2 accepted Prisma CLI dev-tooling high advisories remain).
-- No Upstash credentials or Neon URL are used; production fail-closed behavior is tested locally with a deterministic injected store. **Status: workflow authored and YAML-validated locally; GitHub-hosted execution not yet performed — no CI badge is shown.**
+- No Upstash credentials or Neon URL are used; production fail-closed behavior is tested locally with a deterministic injected store.
+- **GitHub-hosted run:** CI workflow succeeded (`run 52696465411`, commit `aab5673`). **Important caveat:** the published commit currently contains documentation/CI/license only — the hardened source and `tests/` suite remain uncommitted locally, so GitHub Actions discovered **0 tests** on that run. Locally verified: **46/46 tests pass** against isolated PostgreSQL. The CI badge reflects workflow execution, not 46 GitHub-hosted tests.
 
 Run equivalent checks locally with [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) §5–6.
 
