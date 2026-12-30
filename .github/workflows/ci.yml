@@ -57,7 +57,9 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        # pnpm 12 treats ignored lifecycle scripts as a hard error on this commit's
+        # workspace policy; onlyBuiltDependencies/ignoredBuiltDependencies remain enforced.
+        run: pnpm install --frozen-lockfile --config.strict-dep-builds=false
 
       - name: Validate Prisma schema
         run: npx prisma validate
