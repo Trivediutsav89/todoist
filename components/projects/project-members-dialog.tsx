@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UserPlus, X } from "lucide-react";
+import { useServerRefresh } from "@/hooks/use-server-refresh";
 
 interface ProjectMembersDialogProps {
   projectId: string;
@@ -35,6 +36,7 @@ export function ProjectMembersDialog({
   const [open, setOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [isPending, startTransition] = useTransition();
+  const refresh = useServerRefresh();
 
   const memberIds = useMemo(
     () => new Set(members.map((member) => member.userId)),
@@ -54,6 +56,7 @@ export function ProjectMembersDialog({
       if (result?.success) {
         toast.success("Member added");
         setSelectedUserId("");
+        refresh();
       } else {
         toast.error(result?.error || "Failed to add member");
       }
@@ -65,6 +68,7 @@ export function ProjectMembersDialog({
       const result = await removeProjectMember(projectId, userId);
       if (result?.success) {
         toast.success("Member removed");
+        refresh();
       } else {
         toast.error(result?.error || "Failed to remove member");
       }

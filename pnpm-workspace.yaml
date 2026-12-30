@@ -1,7 +1,16 @@
+# pnpm 12 treats unapproved lifecycle scripts as a hard error (ERR_PNPM_IGNORED_BUILDS)
+# even when the lockfile is valid. Keep strict execution restricted to the verified
+# onlyBuiltDependencies list below, without failing frozen installs.
+strictDepBuilds: false
+
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
 
+# Approved only because they are required for Prisma client/engine setup and tsx/esbuild test execution:
+# @prisma/engines - downloads/locates Prisma query engine binaries
+# prisma           - Prisma CLI used by db:generate / migrate / validate
+# esbuild          - native binary required by tsx test runner and Next.js tooling
 onlyBuiltDependencies:
   - "@prisma/engines"
   - esbuild

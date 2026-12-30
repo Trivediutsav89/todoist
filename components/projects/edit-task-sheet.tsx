@@ -1,7 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { addTaskComment, deleteTask, updateTask } from "@/actions/tasks";
+import { useEffect, useState, useTransition } from "react";
+import {
+  addTaskComment,
+  deleteTask,
+  getTaskDetails,
+  updateTask,
+} from "@/actions/tasks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +38,23 @@ import { format } from "date-fns";
 import { CalendarIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useServerRefresh } from "@/hooks/use-server-refresh";
+
+type TaskCommentItem = {
+  id: string;
+  content: string;
+  createdAt: Date;
+  user: { id: string; name: string; email: string };
+};
+
+type TaskHistoryItem = {
+  id: string;
+  changeType: string;
+  oldValue: string | null;
+  newValue: string | null;
+  changedAt: Date;
+  changedBy: { id: string; name: string; email: string };
+};
 
 interface EditTaskSheetProps {
   task: {
@@ -44,20 +66,7 @@ interface EditTaskSheetProps {
     listId: string;
     status: "PENDING" | "IN_PROGRESS" | "COMPLETED";
     assignedTo: { id: string; name: string; email: string } | null;
-    comments: {
-      id: string;
-      content: string;
-      createdAt: Date;
-      user: { id: string; name: string; email: string };
-    }[];
-    history: {
-      id: string;
-      changeType: string;
-      oldValue: string | null;
-      newValue: string | null;
-      changedAt: Date;
-      changedBy: { id: string; name: string; email: string };
-    }[];
+    updatedAt: Date;
   };
   projectId: string;
   lists: { id: string; name: string }[];
@@ -78,9 +87,39 @@ export function EditTaskSheet({
     task.dueDate ? new Date(task.dueDate) : undefined,
   );
   const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [details, setDetails] = useState<{
+    comments: TaskCommentItem[];
+    history: TaskHistoryItem[];
+  }>({ comments: [], history: [] });
+  const [loadedDetailsKey, setLoadedDetailsKey] = useState<string | null>(null);
+  const [detailsVersion, setDetailsVersion] = useState(0);
+  const refresh = useServerRefresh();
+
+  const detailsKey = `${task.id}:${projectId}:${task.updatedAt}:${detailsVersion}`;
+  const detailsLoading = open && loadedDetailsKey !== detailsKey;
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    getTaskDetails(task.id, projectId)
+      .then((result) => {
+        if (!active) return;
+        setDetails(result ?? { comments: [], history: [] });
+        setLoadedDetailsKey(detailsKey);
+      })
+      .catch(() => {
+        if (active) setLoadedDetailsKey(detailsKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, task.id, projectId, detailsKey]);
 
   async function handleSubmit(formData: FormData) {
+    if (submitting) return;
+    setSubmitting(true);
     const data = {
       title: formData.get("title") as string,
       description: (formData.get("description") as string) || null,
@@ -94,40 +133,63 @@ export function EditTaskSheet({
       dueDate: date ? date.toISOString() : null,
     };
 
-    const result = await updateTask(task.id, projectId, data);
-    if (result?.success) {
-      toast.success("Task updated");
-      onOpenChange(false);
-    } else {
-      toast.error(result?.error || "Failed to update task");
+    try {
+      const result = await updateTask(task.id, projectId, data);
+      if (result?.success) {
+        toast.success("Task updated");
+        onOpenChange(false);
+        refresh();
+      } else {
+        toast.error(result?.error || "Failed to update task");
+      }
+    } catch {
+      toast.error("Failed to update task");
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function handleDelete() {
+    if (submitting) return;
     if (!confirm("Are you sure you want to delete this task?")) return;
+    setSubmitting(true);
 
-    const result = await deleteTask(task.id, projectId);
-    if (result?.success) {
-      toast.success("Task deleted");
-      onOpenChange(false);
-    } else {
-      toast.error(result?.error || "Failed to delete task");
+    try {
+      const result = await deleteTask(task.id, projectId);
+      if (result?.success) {
+        toast.success("Task deleted");
+        onOpenChange(false);
+        refresh();
+      } else {
+        toast.error(result?.error || "Failed to delete task");
+      }
+    } catch {
+      toast.error("Failed to delete task");
+    } finally {
+      setSubmitting(false);
     }
   }
 
   function handleAddComment() {
+    if (isPending || !comment.trim()) return;
     startTransition(async () => {
-      const result = await addTaskComment({
-        taskId: task.id,
-        projectId,
-        content: comment,
-      });
+      try {
+        const result = await addTaskComment({
+          taskId: task.id,
+          projectId,
+          content: comment,
+        });
 
-      if (result?.success) {
-        toast.success("Comment added");
-        setComment("");
-      } else {
-        toast.error(result?.error || "Failed to add comment");
+        if (result?.success) {
+          toast.success("Comment added");
+          setComment("");
+          setDetailsVersion((version) => version + 1);
+          refresh();
+        } else {
+          toast.error(result?.error || "Failed to add comment");
+        }
+      } catch {
+        toast.error("Failed to add comment");
       }
     });
   }
@@ -257,15 +319,19 @@ export function EditTaskSheet({
             <div className="space-y-3 border-t pt-5">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">Comments</h3>
-                <Badge variant="outline">{task.comments.length}</Badge>
+                <Badge variant="outline">{details.comments.length}</Badge>
               </div>
               <div className="space-y-3">
-                {task.comments.length === 0 ? (
+                {detailsLoading && details.comments.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    Loading comments...
+                  </div>
+                ) : details.comments.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
                     No comments yet.
                   </div>
                 ) : (
-                  task.comments.map((entry) => (
+                  details.comments.map((entry) => (
                     <div key={entry.id} className="rounded-lg border p-3">
                       <div className="flex items-center justify-between gap-3">
                         <div className="font-medium text-sm">{entry.user.name}</div>
@@ -302,15 +368,19 @@ export function EditTaskSheet({
             <div className="space-y-3 border-t pt-5">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">History</h3>
-                <Badge variant="outline">{task.history.length}</Badge>
+                <Badge variant="outline">{details.history.length}</Badge>
               </div>
               <div className="space-y-3">
-                {task.history.length === 0 ? (
+                {detailsLoading && details.history.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    Loading history...
+                  </div>
+                ) : details.history.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
                     No history recorded yet.
                   </div>
                 ) : (
-                  task.history.map((entry) => (
+                  details.history.map((entry) => (
                     <div key={entry.id} className="rounded-lg border p-3">
                       <div className="flex items-center justify-between gap-3">
                         <div className="font-medium text-sm">
@@ -339,12 +409,13 @@ export function EditTaskSheet({
                 type="button"
                 variant="destructive"
                 onClick={handleDelete}
+                disabled={submitting}
                 className="sm:mr-auto"
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 Delete
               </Button>
-              <Button type="submit">Save Changes</Button>
+              <Button type="submit" disabled={submitting}>Save Changes</Button>
             </SheetFooter>
           </form>
         </ScrollArea>

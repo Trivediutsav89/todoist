@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { getWorkspaceTasks, updateTask } from "@/actions/tasks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,15 +35,26 @@ export default function TasksPage() {
     due: "ALL",
   });
 
+  // Only the newest request may write state; prevents stale filter results
+  // from overwriting newer ones when requests overlap.
+  const requestSeq = useRef(0);
+
   async function loadTasks(activeFilters = filters, showLoader = true) {
+    const seq = ++requestSeq.current;
     if (showLoader) {
       setLoading(true);
     }
-    const data = await getWorkspaceTasks(activeFilters);
-    setTasks(data.tasks);
-    setProjects(data.projects);
-    setUsers(data.users);
-    setLoading(false);
+    try {
+      const data = await getWorkspaceTasks(activeFilters);
+      if (seq !== requestSeq.current) return;
+      setTasks(data.tasks);
+      setProjects(data.projects);
+      setUsers(data.users);
+    } catch {
+      if (seq === requestSeq.current) toast.error("Failed to load tasks");
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
   }
 
   function updateFilters(
@@ -56,14 +68,21 @@ export default function TasksPage() {
 
   useEffect(() => {
     let active = true;
+    const seq = ++requestSeq.current;
 
-    getWorkspaceTasks(filters).then((data) => {
-      if (!active) return;
-      setTasks(data.tasks);
-      setProjects(data.projects);
-      setUsers(data.users);
-      setLoading(false);
-    });
+    getWorkspaceTasks(filters)
+      .then((data) => {
+        if (!active || seq !== requestSeq.current) return;
+        setTasks(data.tasks);
+        setProjects(data.projects);
+        setUsers(data.users);
+      })
+      .catch(() => {
+        if (active && seq === requestSeq.current) toast.error("Failed to load tasks");
+      })
+      .finally(() => {
+        if (active && seq === requestSeq.current) setLoading(false);
+      });
 
     return () => {
       active = false;
@@ -240,7 +259,13 @@ export default function TasksPage() {
                     variant="outline"
                     size="sm"
                     onClick={async () => {
-                      await updateTask(task.id, task.project.id, { status: "COMPLETED" });
+                      const result = await updateTask(task.id, task.project.id, {
+                        status: "COMPLETED",
+                      });
+                      if (result?.error) {
+                        toast.error(result.error);
+                        return;
+                      }
                       await loadTasks(filters, false);
                     }}
                   >

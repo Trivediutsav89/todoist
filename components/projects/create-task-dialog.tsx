@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { useState } from "react";
 import { createTask } from "@/actions/tasks";
+import { useServerRefresh } from "@/hooks/use-server-refresh";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -52,21 +53,32 @@ export function CreateTaskDialog({
 }: CreateTaskDialogProps) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState<Date>();
+  const [submitting, setSubmitting] = useState(false);
+  const refresh = useServerRefresh();
 
   async function handleSubmit(formData: FormData) {
+    if (submitting) return;
+    setSubmitting(true);
     if (date) {
       formData.set("dueDate", date.toISOString());
     }
     if (formData.get("assignedToId") === "unassigned") {
       formData.set("assignedToId", "");
     }
-    const result = await createTask(formData);
-    if (result?.success) {
-      toast.success("Task created");
-      setOpen(false);
-      setDate(undefined);
-    } else if (result?.error) {
-      toast.error(result.error);
+    try {
+      const result = await createTask(formData);
+      if (result?.success) {
+        toast.success("Task created");
+        setOpen(false);
+        setDate(undefined);
+        refresh();
+      } else if (result?.error) {
+        toast.error(result.error);
+      }
+    } catch {
+      toast.error("Failed to create task");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -190,7 +202,7 @@ export function CreateTaskDialog({
             </div>
           </div>
           <DialogFooter className="pt-4">
-            <Button type="submit" className="w-full sm:w-auto mt-2 sm:mt-0 font-semibold shadow-sm">
+            <Button type="submit" disabled={submitting} className="w-full sm:w-auto mt-2 sm:mt-0 font-semibold shadow-sm">
               Create Task
             </Button>
           </DialogFooter>

@@ -14,10 +14,8 @@ export async function getDashboardStats() {
 
   const [
     totalProjects,
-    totalTasks,
-    completedTasks,
-    overdueTasks,
     taskStatusDistribution,
+    overdueTasks,
     projectsWithLists,
     recentActivity,
   ] = await Promise.all([
@@ -28,20 +26,14 @@ export async function getDashboardStats() {
       },
     }),
 
-    // 2. Total Tasks
-    prisma.task.count({
+    // 2. Task status distribution (also derives total and completed counts)
+    prisma.task.groupBy({
+      by: ["status"],
       where: { assignedToId: userId },
+      _count: { status: true },
     }),
 
-    // 3. Completed Tasks
-    prisma.task.count({
-      where: {
-        assignedToId: userId,
-        status: "COMPLETED",
-      },
-    }),
-
-    // 4. Overdue Tasks
+    // 3. Overdue Tasks
     prisma.task.count({
       where: {
         assignedToId: userId,
@@ -50,14 +42,7 @@ export async function getDashboardStats() {
       },
     }),
 
-    // 5. Task Status Distribution
-    prisma.task.groupBy({
-      by: ["status"],
-      where: { assignedToId: userId },
-      _count: { status: true },
-    }),
-
-    // 6. Projects with lists (to calculate velocity in JS)
+    // 4. Projects with lists (to calculate velocity in JS)
     prisma.project.findMany({
       where: {
         OR: [{ createdById: userId }, { members: { some: { userId } } }],
@@ -75,7 +60,7 @@ export async function getDashboardStats() {
       orderBy: { updatedAt: "desc" }, // Most recent active projects
     }),
 
-    // 7. Recent Activity
+    // 5. Recent Activity
     prisma.taskHistory.findMany({
       where: {
         task: {
@@ -93,11 +78,19 @@ export async function getDashboardStats() {
           select: { title: true },
         },
         changedBy: {
-          select: { name: true, email: true },
+          select: { name: true },
         },
       },
     }),
   ]);
+
+  const totalTasks = taskStatusDistribution.reduce(
+    (sum, item) => sum + item._count.status,
+    0,
+  );
+  const completedTasks =
+    taskStatusDistribution.find((item) => item.status === "COMPLETED")?._count
+      .status ?? 0;
 
   // Process project data for chart
   const projectTaskCounts = projectsWithLists

@@ -43,7 +43,12 @@ import { Pencil, Plus, Shield, ShieldOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 type UserWithRoles = Prisma.UserGetPayload<{
-  include: {
+  select: {
+    id: true;
+    name: true;
+    email: true;
+    createdAt: true;
+    updatedAt: true;
     userRoles: {
       include: { role: true };
     };
@@ -78,6 +83,7 @@ export default function AdminPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editUser, setEditUser] = useState<UserWithRoles | null>(null);
   const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
+  const [issuedSetupToken, setIssuedSetupToken] = useState<string | null>(null);
 
   async function loadUsers(p = 1, showLoader = true) {
     if (showLoader) setLoading(true);
@@ -133,6 +139,9 @@ export default function AdminPage() {
     const result = await createAdminUser(form);
     if (result.success) {
       toast.success("User created");
+      if ("setupToken" in result && result.setupToken) {
+        setIssuedSetupToken(result.setupToken);
+      }
       setCreateOpen(false);
       setForm(EMPTY_FORM);
       await loadUsers(page, false);
@@ -178,6 +187,20 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6 p-8">
+      {issuedSetupToken && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">One-time account setup token (shown once)</p>
+          <p>
+            Deliver this token to the user over a secure channel. It expires in 24 hours and cannot be reused:
+          </p>
+          <code className="mt-2 block break-all rounded bg-white p-2 font-mono text-xs">
+            {issuedSetupToken}
+          </code>
+          <Button className="mt-2" variant="outline" size="sm" onClick={() => setIssuedSetupToken(null)}>
+            I have saved it
+          </Button>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Admin Panel</h1>

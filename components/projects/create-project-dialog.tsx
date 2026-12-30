@@ -17,28 +17,49 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Plus } from "lucide-react";
+import { useServerRefresh } from "@/hooks/use-server-refresh";
 
 export function CreateProjectDialog() {
   const [open, setOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const formRef = useRef<HTMLFormElement>(null);
+  const refresh = useServerRefresh();
 
   // Manual form handling or useActionState?
   // Let's use simple onSubmit for now as useActionState requires form action directly on form usually.
   // Or stick to the pattern used in auth forms.
 
   async function handleSubmit(formData: FormData) {
-    const result = await createProject(formData);
-    if (result?.success) {
-      toast.success("Project created");
-      setOpen(false);
-      formRef.current?.reset();
-    } else if (result?.error) {
-      toast.error(result.error);
+    if (submitting) return;
+    setSubmitting(true);
+    formData.set("requestId", requestId);
+    try {
+      const result = await createProject(formData);
+      if (result?.success) {
+        toast.success("Project created");
+        setOpen(false);
+        formRef.current?.reset();
+        refresh();
+      } else if (result?.error) {
+        toast.error(result.error);
+      }
+    } catch {
+      toast.error("Failed to create project");
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        // A new dialog session is a new logical request.
+        if (next) setRequestId(crypto.randomUUID());
+      }}
+    >
       <DialogTrigger asChild>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
@@ -72,7 +93,7 @@ export function CreateProjectDialog() {
             </div>
           </div>
           <DialogFooter>
-            <Button type="submit">Create Project</Button>
+            <Button type="submit" disabled={submitting}>Create Project</Button>
           </DialogFooter>
         </form>
       </DialogContent>

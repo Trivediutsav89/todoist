@@ -14,7 +14,6 @@ interface ActivityItem {
   };
   changedBy: {
     name: string;
-    email: string;
   };
 }
 

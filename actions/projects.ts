@@ -5,10 +5,15 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { Prisma } from "@/lib/generated/prisma/client";
+import { resolveAdminAccess } from "@/lib/authz";
 
 const createProjectSchema = z.object({
   name: z.string().min(1, "Name is required"),
   description: z.string().optional(),
+  // Idempotency key from the client: a retried/double submit resolves to the
+  // same record instead of creating a duplicate.
+  requestId: z.string().regex(/^[0-9a-f-]{36}$/i).optional(),
 });
 
 export async function createProject(formData: FormData) {
@@ -17,9 +22,13 @@ export async function createProject(formData: FormData) {
     redirect("/login");
   }
 
+  const name = formData.get("name");
+  const description = formData.get("description");
+  const requestId = formData.get("requestId");
   const raw = {
-    name: formData.get("name") as string,
-    description: formData.get("description") as string,
+    name: typeof name === "string" ? name : undefined,
+    description: typeof description === "string" && description ? description : undefined,
+    requestId: typeof requestId === "string" && requestId ? requestId : undefined,
   };
 
   const parsed = createProjectSchema.safeParse(raw);
@@ -27,9 +36,12 @@ export async function createProject(formData: FormData) {
     return { error: parsed.error.issues[0].message };
   }
 
+  const id = parsed.data.requestId ? `proj_${parsed.data.requestId}` : undefined;
+
   try {
     const project = await prisma.project.create({
       data: {
+        ...(id ? { id } : {}),
         name: parsed.data.name,
         description: parsed.data.description,
         createdById: session.user.id,
@@ -52,6 +64,17 @@ export async function createProject(formData: FormData) {
     revalidatePath("/dashboard");
     return { success: true, projectId: project.id };
   } catch (error) {
+    if (id && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const existing = await prisma.project.findUnique({
+        where: { id },
+        select: { id: true, createdById: true },
+      });
+      if (existing?.createdById === session.user.id) {
+        revalidatePath("/projects");
+        revalidatePath("/dashboard");
+        return { success: true, projectId: existing.id };
+      }
+    }
     console.error("Failed to create project:", error);
     return { error: "Failed to create project" };
   }
@@ -88,7 +111,10 @@ export async function deleteProject(projectId: string) {
     if (!project) return { error: "Project not found" };
 
     if (project.createdById !== session.user.id) {
-      const isAdmin = session.user.roles?.includes("ADMIN");
+      const isAdmin = await resolveAdminAccess(
+        session.user.id,
+        session.user.roles,
+      );
       if (!isAdmin) {
         return { error: "Unauthorized" };
       }
@@ -132,7 +158,10 @@ export async function updateProject(
 
     if (!project) return { error: "Project not found" };
 
-    const isAdmin = session.user.roles?.includes("ADMIN");
+    const isAdmin = await resolveAdminAccess(
+      session.user.id,
+      session.user.roles,
+    );
     if (project.createdById !== session.user.id && !isAdmin) {
       return { error: "Unauthorized" };
     }
@@ -213,24 +242,11 @@ export async function getProject(id: string) {
               assignedTo: {
                 select: { id: true, name: true, email: true },
               },
-              comments: {
-                orderBy: { createdAt: "desc" },
-                include: {
-                  user: {
-                    select: { id: true, name: true, email: true },
-                  },
-                },
-              },
-              history: {
-                orderBy: { changedAt: "desc" },
-                include: {
-                  changedBy: {
-                    select: { id: true, name: true, email: true },
-                  },
-                },
+              _count: {
+                select: { comments: true },
               },
             },
-            orderBy: { createdAt: "desc" },
+            orderBy: [{ position: "asc" }, { createdAt: "desc" }],
           },
         },
         orderBy: { name: "asc" },
@@ -250,7 +266,10 @@ export async function getProject(id: string) {
   // Check access
   const isMember = project.members.some((m) => m.userId === session.user.id);
   const isCreator = project.createdById === session.user.id;
-  const isAdmin = session.user.roles?.includes("ADMIN");
+  const isAdmin = await resolveAdminAccess(
+    session.user.id,
+    session.user.roles,
+  );
 
   if (!isMember && !isCreator && !isAdmin) return null;
 
@@ -263,16 +282,25 @@ export async function getProject(id: string) {
     return indexA - indexB;
   });
 
-  const availableUsers = await prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-    },
-    orderBy: { name: "asc" },
-  });
+  // Only owners/admins can manage membership, so other members do not need
+  // the full user directory (which includes every user's email address).
+  const canManageMembers = isCreator || isAdmin;
+  const availableUsers = canManageMembers
+    ? await prisma.user.findMany({
+        select: {
+          id: true,
+          name: true,
+          email: true,
+        },
+        orderBy: { name: "asc" },
+      })
+    : [];
 
-  return { ...project, taskLists: sortedLists, availableUsers };
+  return {
+    ...project,
+    taskLists: sortedLists,
+    availableUsers,
+  };
 }
 
 export async function addProjectMember(projectId: string, userId: string) {
@@ -284,7 +312,10 @@ export async function addProjectMember(projectId: string, userId: string) {
   const project = await getProjectAccess(projectId);
   if (!project) return { error: "Project not found" };
 
-  const isAdmin = session.user.roles?.includes("ADMIN");
+  const isAdmin = await resolveAdminAccess(
+    session.user.id,
+    session.user.roles,
+  );
   if (project.createdById !== session.user.id && !isAdmin) {
     return { error: "Only the project owner or an admin can manage members" };
   }
@@ -320,7 +351,10 @@ export async function removeProjectMember(projectId: string, userId: string) {
   const project = await getProjectAccess(projectId);
   if (!project) return { error: "Project not found" };
 
-  const isAdmin = session.user.roles?.includes("ADMIN");
+  const isAdmin = await resolveAdminAccess(
+    session.user.id,
+    session.user.roles,
+  );
   if (project.createdById !== session.user.id && !isAdmin) {
     return { error: "Only the project owner or an admin can manage members" };
   }

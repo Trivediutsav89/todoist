@@ -1,21 +1,25 @@
 import "dotenv/config";
+import { randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../lib/generated/prisma/client";
-import { hashSync } from "bcryptjs";
+import { hash } from "bcryptjs";
+import { resolveDatabaseSsl } from "../lib/db-ssl";
 
 const connectionString = `${process.env.DATABASE_URL}`;
 const url = new URL(connectionString);
-const isLocalDatabase =
-  url.hostname === "localhost" || url.hostname === "127.0.0.1";
-const sslMode = url.searchParams.get("sslmode");
 const adapter = new PrismaPg({
   connectionString,
-  ssl:
-    sslMode === "disable" || isLocalDatabase
-      ? false
-      : { rejectUnauthorized: false },
+  ssl: resolveDatabaseSsl(url),
 });
 const prisma = new PrismaClient({ adapter });
+
+// Development-only demo credentials are generated with a CSPRNG; no shared defaults exist.
+const generatedCredentials = new Map<string, string>();
+async function randomDemoPassword(email: string): Promise<string> {
+  const password = randomBytes(18).toString("base64url");
+  generatedCredentials.set(email, password);
+  return hash(password, 10);
+}
 
 async function main() {
   // --- Roles ---
@@ -38,7 +42,7 @@ async function main() {
     create: {
       name: "Admin User",
       email: "admin@todoist.com",
-      passwordHash: hashSync("admin123", 10),
+      passwordHash: await randomDemoPassword("admin@todoist.com"),
     },
   });
 
@@ -54,7 +58,7 @@ async function main() {
     create: {
       name: "John Doe",
       email: "john@todoist.com",
-      passwordHash: hashSync("user1234", 10),
+      passwordHash: await randomDemoPassword("john@todoist.com"),
     },
   });
 
@@ -70,7 +74,7 @@ async function main() {
     create: {
       name: "Jane Smith",
       email: "jane@todoist.com",
-      passwordHash: hashSync("user1234", 10),
+      passwordHash: await randomDemoPassword("jane@todoist.com"),
     },
   });
 
@@ -280,9 +284,12 @@ async function main() {
   });
 
   console.log("✅ Seed completed successfully!");
-  console.log(
-    "Users: admin@todoist.com (admin123), john@todoist.com (user1234), jane@todoist.com (user1234)",
-  );
+  for (const [email, password] of generatedCredentials) {
+    console.log(`Generated demo credential: ${email} => ${password}`);
+  }
+  if (generatedCredentials.size === 0) {
+    console.log("Demo users already existed; no passwords were changed or printed.");
+  }
 }
 
 main()

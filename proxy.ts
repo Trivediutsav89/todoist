@@ -9,7 +9,9 @@ export const config = {
     "/projects/:path*",
     "/tasks/:path*",
     "/admin/:path*",
+    "/change-password",
     "/login",
     "/register",
+    "/setup-password",
   ],
 };

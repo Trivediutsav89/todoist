@@ -13,9 +13,13 @@ export function LiveRefresh({ intervalMs = 20000 }: LiveRefreshProps) {
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      startTransition(() => {
-        router.refresh();
-      });
+      // Skip polling while the tab is in the background to avoid unnecessary
+      // server renders and database queries.
+      if (document.visibilityState === "visible") {
+        startTransition(() => {
+          router.refresh();
+        });
+      }
     }, intervalMs);
 
     return () => window.clearInterval(interval);

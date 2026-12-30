@@ -20,22 +20,43 @@ enum TaskStatus {
 }
 
 model User {
-  id           String        @id @default(cuid())
-  name         String
-  email        String        @unique
-  passwordHash String
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  requiresSetup Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  userRoles       UserRole[]
-  createdProjects Project[]       @relation("ProjectCreator")
-  projectMembers  ProjectMember[]
-  assignedTasks   Task[]          @relation("TaskAssignee")
-  comments        TaskComment[]
-  taskHistory     TaskHistory[]
+  userRoles         UserRole[]
+  createdProjects   Project[]           @relation("ProjectCreator")
+  projectMembers    ProjectMember[]
+  assignedTasks     Task[]              @relation("TaskAssignee")
+  comments          TaskComment[]
+  taskHistory       TaskHistory[]
+  accountSetupTokens AccountSetupToken[] @relation("AccountSetupTokens")
+  issuedSetupTokens  AccountSetupToken[] @relation("IssuedSetupTokens")
 
   @@index([email])
   @@map("users")
+}
+
+/// Single-use, expiring setup tokens for accounts created without a shared password.
+/// Only the SHA-256 hash of the CSPRNG token is stored.
+model AccountSetupToken {
+  id          String    @id @default(cuid())
+  userId      String
+  createdById String?
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user      User  @relation("AccountSetupTokens", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("IssuedSetupTokens", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("account_setup_tokens")
 }
 
 model Role {
@@ -83,6 +104,7 @@ model ProjectMember {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
+  @@index([userId])
   @@map("project_members")
 }
 
@@ -107,6 +129,7 @@ model Task {
   priority     Priority   @default(MEDIUM)
   status       TaskStatus @default(PENDING)
   dueDate      DateTime?
+  position     Int        @default(0)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
@@ -116,7 +139,10 @@ model Task {
   history    TaskHistory[]
 
   @@index([listId])
+  @@index([listId, position])
   @@index([assignedToId])
+  @@index([assignedToId, status])
+  @@index([assignedToId, dueDate])
   @@index([status])
   @@index([priority])
   @@map("tasks")
@@ -150,5 +176,6 @@ model TaskHistory {
   changedBy User @relation(fields: [changedById], references: [id], onDelete: Cascade)
 
   @@index([taskId])
+  @@index([changedAt])
   @@map("task_history")
 }

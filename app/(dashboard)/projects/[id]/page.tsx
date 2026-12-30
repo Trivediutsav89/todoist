@@ -125,7 +125,7 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
                           <Badge variant="outline">{task.assignedTo.name}</Badge>
                         )}
                         <Badge variant="secondary">
-                          {task.comments.length} comments
+                          {task._count.comments} comments
                         </Badge>
                       </div>
                     </div>

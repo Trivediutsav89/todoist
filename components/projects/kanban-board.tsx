@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -16,9 +16,16 @@ import {
   DropAnimation,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { toast } from "sonner";
 import { KanbanColumn } from "./kanban-column";
 import { TaskCard } from "./task-card";
 import { moveTask } from "@/actions/tasks";
+import { useServerRefresh } from "@/hooks/use-server-refresh";
+import {
+  findContainerId,
+  moveTaskBetweenLists,
+  resolveDragResult,
+} from "@/lib/kanban-state";
 
 import { KanbanProject, KanbanTask, KanbanList } from "@/types/kanban";
 
@@ -36,123 +43,147 @@ const dropAnimation: DropAnimation = {
   }),
 };
 
+type DragOrigin = {
+  lists: KanbanList[];
+  taskId: string;
+  listId: string;
+};
+
 export function KanbanBoard({ project }: KanbanBoardProps) {
   const [lists, setLists] = useState<KanbanList[]>(project.taskLists);
   const [activeTask, setActiveTask] = useState<KanbanTask | null>(null);
+  const refresh = useServerRefresh();
+
+  const originRef = useRef<DragOrigin | null>(null);
+  const draggingRef = useRef(false);
+  const pendingRef = useRef(false);
+
+  // Server data is the source of truth. Resync whenever a refreshed page
+  // delivers new props, but never while the user is mid-drag or a move is in
+  // flight (that would discard the optimistic state).
+  useEffect(() => {
+    if (draggingRef.current || pendingRef.current) return;
+    setLists(project.taskLists);
+  }, [project.taskLists]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: { distance: 5 }, // Better for drag start
+      activationConstraint: { distance: 5 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
 
-  function findTaskContainer(id: string) {
-    if (lists.some((l) => l.id === id)) return id;
-    const list = lists.find((l) => l.tasks.some((t) => t.id === id));
-    return list?.id;
-  }
-
   function handleDragStart(event: DragStartEvent) {
-    const { active } = event;
-    const taskId = active.id as string;
-    const list = lists.find((l) => l.tasks.some((t) => t.id === taskId));
-    const task = list?.tasks.find((t) => t.id === taskId);
-    setActiveTask((task as KanbanTask) || null);
+    const taskId = event.active.id as string;
+    const list = project.taskLists.find((item) =>
+      item.tasks.some((task) => task.id === taskId),
+    );
+    if (!list) return;
+
+    originRef.current = {
+      // Snapshot: dragOver mutates local state, so dragEnd must use the origin.
+      lists: project.taskLists.map((item) => ({
+        ...item,
+        tasks: [...item.tasks],
+      })),
+      taskId,
+      listId: list.id,
+    };
+    draggingRef.current = true;
+    setActiveTask(list.tasks.find((task) => task.id === taskId) ?? null);
   }
 
   function handleDragOver(event: DragOverEvent) {
     const { active, over } = event;
-    const overId = over?.id;
+    const overId = over?.id as string | undefined;
+    if (!overId || active.id === overId || !originRef.current) return;
 
-    if (!overId || active.id === overId) return;
+    const origin = originRef.current;
+    const activeListId = findContainerId(lists, String(active.id)) ?? origin.listId;
+    const overListId = findContainerId(lists, overId);
+    if (!overListId || overListId === activeListId) return;
 
-    const activeContainer = findTaskContainer(active.id as string);
-    const overContainer = findTaskContainer(overId as string);
+    const overTaskId = overListId === overId ? undefined : overId;
+    const insertAfter = Boolean(
+      over &&
+        overTaskId &&
+        active.rect.current.translated &&
+        active.rect.current.translated.top > over.rect.top + over.rect.height,
+    );
 
-    if (
-      !activeContainer ||
-      !overContainer ||
-      activeContainer === overContainer
-    ) {
-      return;
-    }
-
-    // Moving between columns logic for optimistic UI
-    setLists((prev) => {
-      const activeListIndex = prev.findIndex((l) => l.id === activeContainer);
-      const overListIndex = prev.findIndex((l) => l.id === overContainer);
-
-      const newLists = [...prev];
-      const activeList = newLists[activeListIndex];
-      const overList = newLists[overListIndex];
-
-      const activeTaskIndex = activeList.tasks.findIndex(
-        (t) => t.id === active.id,
-      );
-      const activeTask = activeList.tasks[activeTaskIndex];
-
-      if (!activeTask) return prev; // Safety check
-
-      // Remove from old list
-      const newActiveListTasks = [...activeList.tasks];
-      newActiveListTasks.splice(activeTaskIndex, 1);
-
-      const newActiveList = { ...activeList, tasks: newActiveListTasks };
-
-      // Add to new list
-      const newOverListTasks = [...overList.tasks];
-      const isOverColumn = overContainer === overId;
-
-      if (isOverColumn) {
-        newOverListTasks.push({ ...activeTask, listId: overContainer });
-      } else {
-        const overTaskIndex = overList.tasks.findIndex((t) => t.id === overId);
-        const isBelowOverItem =
-          over &&
-          active.rect.current.translated &&
-          active.rect.current.translated.top > over.rect.top + over.rect.height;
-        const modifier = isBelowOverItem ? 1 : 0;
-        const newIndex =
-          overTaskIndex >= 0
-            ? overTaskIndex + modifier
-            : newOverListTasks.length + 1;
-
-        newOverListTasks.splice(newIndex, 0, {
-          ...activeTask,
-          listId: overContainer,
-        });
-      }
-
-      const newOverList = { ...overList, tasks: newOverListTasks };
-
-      newLists[activeListIndex] = newActiveList;
-      newLists[overListIndex] = newOverList;
-
-      return newLists;
-    });
+    setLists((current) =>
+      moveTaskBetweenLists(
+        current,
+        String(active.id),
+        activeListId,
+        overListId,
+        overTaskId,
+        insertAfter,
+      ),
+    );
   }
 
   async function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    const overId = over?.id;
+    const origin = originRef.current;
+    draggingRef.current = false;
+    setActiveTask(null);
 
+    if (!origin) return;
+
+    const { active, over } = event;
+    const overId = over?.id as string | undefined;
     if (!overId) {
-      setActiveTask(null);
+      setLists(origin.lists);
+      originRef.current = null;
       return;
     }
 
-    // Find where it ended up
-    const activeContainer = findTaskContainer(active.id as string);
-    const overContainer = findTaskContainer(overId as string);
+    const insertAfter = Boolean(
+      over &&
+        active.rect.current.translated &&
+        active.rect.current.translated.top > over.rect.top + over.rect.height,
+    );
+    const outcome = resolveDragResult(
+      origin.lists,
+      origin.taskId,
+      origin.listId,
+      overId,
+      insertAfter,
+    );
 
-    if (activeContainer && overContainer && activeContainer !== overContainer) {
-      await moveTask(active.id as string, overContainer, project.id);
+    // No-op: restore the snapshot so any dragOver preview is discarded.
+    if (!outcome.changed || !outcome.targetListId || !outcome.orderedTaskIds) {
+      setLists(origin.lists);
+      originRef.current = null;
+      return;
     }
 
-    setActiveTask(null);
+    setLists(outcome.lists);
+    pendingRef.current = true;
+    try {
+      const result = await moveTask({
+        taskId: origin.taskId,
+        projectId: project.id,
+        listId: outcome.targetListId,
+        orderedTaskIds: outcome.orderedTaskIds,
+      });
+
+      if (result?.success) {
+        refresh();
+      } else {
+        // Optimistic rollback: never show a move the server rejected.
+        setLists(origin.lists);
+        toast.error(result?.error || "Failed to move task");
+      }
+    } catch {
+      setLists(origin.lists);
+      toast.error("Failed to move task");
+    } finally {
+      pendingRef.current = false;
+      originRef.current = null;
+    }
   }
 
   return (
@@ -169,7 +200,7 @@ export function KanbanBoard({ project }: KanbanBoardProps) {
             key={list.id}
             column={list}
             projectId={project.id}
-            lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+            lists={lists.map((item) => ({ id: item.id, name: item.name }))}
             members={project.members.map((member) => member.user)}
           />
         ))}

@@ -6,6 +6,12 @@ import { Prisma, Priority, TaskStatus } from "@/lib/generated/prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import {
+  InvalidMoveError,
+  moveTaskSchema,
+  normalizeOrderedTaskIds,
+} from "@/lib/task-move";
+import { resolveAdminAccess } from "@/lib/authz";
 
 const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH"]);
 const statusEnum = z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]);
@@ -35,6 +41,12 @@ const taskCommentSchema = z.object({
   projectId: z.string().min(1),
   content: z.string().min(1, "Comment cannot be empty").max(1000),
 });
+
+/** FormData.get() returns null for missing fields; Zod's optional() rejects null. */
+function formString(formData: FormData, key: string): string | undefined {
+  const value = formData.get(key);
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
 
 type ProjectAccess = {
   id: string;
@@ -69,12 +81,12 @@ async function getProjectAccess(projectId: string): Promise<ProjectAccess | null
 function canAccessProject(
   project: ProjectAccess,
   userId: string,
-  roles?: string[],
+  isAdmin: boolean,
 ) {
   return (
     project.createdById === userId ||
     project.members.some((member) => member.userId === userId) ||
-    roles?.includes("ADMIN")
+    isAdmin
   );
 }
 
@@ -110,13 +122,13 @@ export async function createTask(formData: FormData) {
   const user = await requireSessionUser();
 
   const raw = {
-    listId: formData.get("listId") as string,
-    projectId: formData.get("projectId") as string,
-    title: formData.get("title") as string,
-    description: formData.get("description") as string,
-    priority: formData.get("priority") as Priority,
-    dueDate: formData.get("dueDate") as string,
-    assignedToId: formData.get("assignedToId") as string,
+    listId: formString(formData, "listId"),
+    projectId: formString(formData, "projectId"),
+    title: formString(formData, "title"),
+    description: formString(formData, "description"),
+    priority: formString(formData, "priority") as Priority | undefined,
+    dueDate: formString(formData, "dueDate"),
+    assignedToId: formString(formData, "assignedToId"),
   };
 
   const parsed = createTaskSchema.safeParse(raw);
@@ -124,7 +136,8 @@ export async function createTask(formData: FormData) {
 
   const project = await getProjectAccess(parsed.data.projectId);
   if (!project) return { error: "Project not found" };
-  if (!canAccessProject(project, user.id, user.roles)) {
+  const isAdmin = await resolveAdminAccess(user.id, user.roles);
+  if (!canAccessProject(project, user.id, isAdmin)) {
     return { error: "Unauthorized" };
   }
 
@@ -145,6 +158,12 @@ export async function createTask(formData: FormData) {
   }
 
   try {
+    const lastTask = await prisma.task.findFirst({
+      where: { listId: parsed.data.listId },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+
     const task = await prisma.task.create({
       data: {
         listId: parsed.data.listId,
@@ -152,6 +171,7 @@ export async function createTask(formData: FormData) {
         description: parsed.data.description || null,
         priority: parsed.data.priority,
         status: inferStatusFromListName(list.name),
+        position: (lastTask?.position ?? -1) + 1,
         dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : undefined,
         assignedToId: parsed.data.assignedToId || undefined,
       },
@@ -212,7 +232,8 @@ export async function updateTask(
   }
 
   const project = await getProjectAccess(projectId);
-  if (!project || !canAccessProject(project, user.id, user.roles)) {
+  const isAdmin = await resolveAdminAccess(user.id, user.roles);
+  if (!project || !canAccessProject(project, user.id, isAdmin)) {
     return { error: "Unauthorized" };
   }
 
@@ -227,6 +248,7 @@ export async function updateTask(
   }
 
   let nextListId = parsed.data.listId ?? task.listId;
+  let nextListName = task.list.name;
   let nextStatus = parsed.data.status ?? task.status;
 
   if (parsed.data.listId) {
@@ -246,6 +268,7 @@ export async function updateTask(
     }
 
     nextListId = nextList.id;
+    nextListName = nextList.name;
     if (!parsed.data.status) {
       nextStatus = inferStatusFromListName(nextList.name);
     }
@@ -322,12 +345,19 @@ export async function updateTask(
 
   if (nextListId !== task.listId) {
     updates.list = { connect: { id: nextListId } };
+    // Appended at the end of the destination column; Kanban moves use moveTask().
+    const lastTask = await prisma.task.findFirst({
+      where: { listId: nextListId },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    updates.position = (lastTask?.position ?? -1) + 1;
     historyEntries.push({
       taskId: id,
       changedById: user.id,
       changeType: "MOVED",
       oldValue: task.list.name,
-      newValue: nextListId,
+      newValue: nextListName,
     });
   }
 
@@ -370,12 +400,133 @@ export async function updateTask(
   }
 }
 
-export async function moveTask(
-  taskId: string,
-  newListId: string,
-  projectId: string,
-) {
-  return updateTask(taskId, projectId, { listId: newListId });
+/**
+ * Persist a Kanban move (column change and/or reordering).
+ *
+ * The client sends the full destination order so ordering is written in one
+ * transaction. A per-project PostgreSQL advisory lock serializes concurrent
+ * moves and prevents two clients from producing inconsistent positions.
+ */
+export async function moveTask(input: unknown) {
+  const user = await requireSessionUser();
+
+  const parsed = moveTaskSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0].message };
+  }
+  const { taskId, projectId, listId, orderedTaskIds } = parsed.data;
+
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    include: {
+      list: { select: { id: true, name: true, projectId: true } },
+    },
+  });
+  if (!task || task.list.projectId !== projectId) {
+    return { error: "Task not found" };
+  }
+
+  const project = await getProjectAccess(projectId);
+  const isAdmin = await resolveAdminAccess(user.id, user.roles);
+  if (!project || !canAccessProject(project, user.id, isAdmin)) {
+    return { error: "Unauthorized" };
+  }
+
+  const targetList = await prisma.taskList.findFirst({
+    where: { id: listId, projectId },
+    select: { id: true, name: true },
+  });
+  if (!targetList) {
+    return { error: "Selected list does not belong to this project" };
+  }
+
+  const nextStatus = inferStatusFromListName(targetList.name);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${projectId})::bigint)`;
+
+      const currentTasks = await tx.task.findMany({
+        where: { listId },
+        select: { id: true, position: true, createdAt: true },
+      });
+      const currentIds = currentTasks.map((entry) => entry.id);
+      const currentOrder = [...currentTasks]
+        .sort(
+          (a, b) =>
+            a.position - b.position || b.createdAt.getTime() - a.createdAt.getTime(),
+        )
+        .map((entry) => entry.id);
+
+      const finalOrder = normalizeOrderedTaskIds(
+        orderedTaskIds,
+        taskId,
+        currentIds,
+      );
+      const unchanged =
+        task.listId === listId &&
+        task.status === nextStatus &&
+        finalOrder.join("|") === currentOrder.join("|");
+      if (unchanged) return;
+
+      const historyEntries: Prisma.TaskHistoryCreateManyInput[] = [];
+      if (task.listId !== listId) {
+        historyEntries.push({
+          taskId,
+          changedById: user.id,
+          changeType: "MOVED",
+          oldValue: task.list.name,
+          newValue: targetList.name,
+        });
+      }
+      if (task.status !== nextStatus) {
+        historyEntries.push({
+          taskId,
+          changedById: user.id,
+          changeType: "STATUS_UPDATED",
+          oldValue: task.status,
+          newValue: nextStatus,
+        });
+      }
+
+      if (task.listId !== listId) {
+        await tx.task.update({
+          where: { id: taskId },
+          data: {
+            list: { connect: { id: listId } },
+            status: nextStatus,
+            position: finalOrder.indexOf(taskId),
+          },
+        });
+      } else if (task.status !== nextStatus) {
+        await tx.task.update({
+          where: { id: taskId },
+          data: { status: nextStatus },
+        });
+      }
+
+      for (let index = 0; index < finalOrder.length; index++) {
+        const id = finalOrder[index];
+        if (task.listId !== listId && id === taskId) continue;
+        const current = currentTasks.find((entry) => entry.id === id);
+        if (current?.position === index) continue;
+        await tx.task.update({ where: { id }, data: { position: index } });
+      }
+
+      if (historyEntries.length > 0) {
+        await tx.taskHistory.createMany({ data: historyEntries });
+      }
+    });
+
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath("/tasks");
+    revalidatePath("/dashboard");
+    return { success: true };
+  } catch (error) {
+    if (error instanceof InvalidMoveError) return { error: error.message };
+    console.error("Failed to move task:", error);
+    return { error: "Failed to move task" };
+  }
 }
 
 export async function deleteTask(id: string, projectId: string) {
@@ -398,7 +549,8 @@ export async function deleteTask(id: string, projectId: string) {
   }
 
   const project = await getProjectAccess(projectId);
-  if (!project || !canAccessProject(project, user.id, user.roles)) {
+  const isAdmin = await resolveAdminAccess(user.id, user.roles);
+  if (!project || !canAccessProject(project, user.id, isAdmin)) {
     return { error: "Unauthorized" };
   }
 
@@ -442,7 +594,8 @@ export async function addTaskComment(input: unknown) {
   }
 
   const project = await getProjectAccess(parsed.data.projectId);
-  if (!project || !canAccessProject(project, user.id, user.roles)) {
+  const isAdmin = await resolveAdminAccess(user.id, user.roles);
+  if (!project || !canAccessProject(project, user.id, isAdmin)) {
     return { error: "Unauthorized" };
   }
 
@@ -546,6 +699,62 @@ export async function getMyTasks(
   }));
 }
 
+/**
+ * Load comments and history for one task on demand. The Kanban board payload
+ * intentionally omits these collections so opening a board does not fetch and
+ * serialize every comment/history row in the project.
+ */
+export async function getTaskDetails(taskId: string, projectId: string) {
+  const user = await requireSessionUser();
+
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: {
+      list: {
+        select: {
+          projectId: true,
+          project: {
+            select: {
+              createdById: true,
+              members: {
+                where: { userId: user.id },
+                select: { userId: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!task || task.list.projectId !== projectId) return null;
+
+  const allowed =
+    task.list.project.createdById === user.id ||
+    task.list.project.members.length > 0 ||
+    (await resolveAdminAccess(user.id, user.roles));
+  if (!allowed) return null;
+
+  const [comments, history] = await Promise.all([
+    prisma.taskComment.findMany({
+      where: { taskId },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.taskHistory.findMany({
+      where: { taskId },
+      include: {
+        changedBy: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { changedAt: "desc" },
+    }),
+  ]);
+
+  return { comments, history };
+}
+
 export async function getWorkspaceTasks(filters?: {
   query?: string;
   priority?: Priority | "ALL";
@@ -556,12 +765,25 @@ export async function getWorkspaceTasks(filters?: {
 }) {
   const user = await requireSessionUser();
 
-  const memberships = await prisma.projectMember.findMany({
-    where: { userId: user.id },
-    select: { projectId: true },
+  // One query provides both the filter options and the accessible project ids,
+  // replacing a separate membership lookup.
+  const projects = await prisma.project.findMany({
+    where: {
+      OR: [
+        { createdById: user.id },
+        { members: { some: { userId: user.id } } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+    },
+    orderBy: {
+      name: "asc",
+    },
   });
 
-  const accessibleProjectIds = new Set(memberships.map((membership) => membership.projectId));
+  const accessibleProjectIds = projects.map((project) => project.id);
 
   const andClauses: Prisma.TaskWhereInput[] = [];
 
@@ -571,7 +793,7 @@ export async function getWorkspaceTasks(filters?: {
       {
         list: {
           projectId: {
-            in: Array.from(accessibleProjectIds),
+            in: accessibleProjectIds,
           },
         },
       },
@@ -650,56 +872,21 @@ export async function getWorkspaceTasks(filters?: {
         select: {
           id: true,
           name: true,
-          email: true,
         },
-      },
-      comments: {
-        include: {
-          user: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      },
-      history: {
-        include: {
-          changedBy: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-        orderBy: { changedAt: "desc" },
       },
     },
     orderBy: [{ dueDate: "asc" }, { priority: "desc" }, { createdAt: "desc" }],
   });
 
-  const projects = await prisma.project.findMany({
-    where: {
-      OR: [
-        { createdById: user.id },
-        { members: { some: { userId: user.id } } },
-      ],
-    },
-    select: {
-      id: true,
-      name: true,
-    },
-    orderBy: {
-      name: "asc",
-    },
-  });
-
   const users = await prisma.user.findMany({
     where: {
-      OR: [
-        { projectMembers: { some: { projectId: { in: Array.from(accessibleProjectIds) } } } },
-        { assignedTasks: { some: { list: { projectId: { in: Array.from(accessibleProjectIds) } } } } },
-      ],
+      projectMembers: {
+        some: { projectId: { in: accessibleProjectIds } },
+      },
     },
     select: {
       id: true,
       name: true,
-      email: true,
     },
     orderBy: {
       name: "asc",

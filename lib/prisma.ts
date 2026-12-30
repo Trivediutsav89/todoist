@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/lib/generated/prisma/client";
+import { resolveDatabaseSsl } from "@/lib/db-ssl";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -8,16 +9,10 @@ const globalForPrisma = globalThis as unknown as {
 function createPrismaClient() {
   const connectionString = `${process.env.DATABASE_URL}`;
   const url = new URL(connectionString);
-  const isLocalDatabase =
-    url.hostname === "localhost" || url.hostname === "127.0.0.1";
-  const sslMode = url.searchParams.get("sslmode");
 
   const adapter = new PrismaPg({
     connectionString,
-    ssl:
-      sslMode === "disable" || isLocalDatabase
-        ? false
-        : { rejectUnauthorized: false },
+    ssl: resolveDatabaseSsl(url),
   });
   return new PrismaClient({ adapter });
 }
